@@ -1,0 +1,62 @@
+# Alpha Cleaner
+
+一个同时面向**人类（拖放即用 `.exe`）**与 **AI Agent（`--json` 结构化 CLI + `SKILL.md`）** 的透明图（RGBA）清理工具。
+
+专门解决 AI 生图 / 抠图管线导出透明 PNG 时的两个常见暗坑：
+1. **透明区（`A == 0`）残留完整背景 RGB**：隐藏 Alpha 通道后能看到灰墙/原画背景，导致 PNG 体积虚胖 3~4 倍，且易在游戏引擎双线性采样时产生边缘渗色。
+2. **极低 Alpha 底噪与孤立散点（如 `A = 1~3`）**：肉眼直接预览不易察觉，但在 Photoshop 载入透明选区、叠加图层、拉曲线或引擎 `alpha > 0` 裁剪时会出现满屏散点与光晕颗粒。
+
+---
+
+## 人类用法（开箱即用）
+
+1. 直接把**单张/多张图片**或**整个文件夹**拖到 `alpha_cleaner.exe`（或 `拖入图片或文件夹清理Alpha.bat`）上。
+2. 默认在同目录输出 `原文件名_clean.png`（不覆盖原图），并在窗口显示清理前后体积对比。
+3. 支持格式：`.png` / `.webp` / `.tga`。
+
+---
+
+## Agent / 命令行用法
+
+仓库根目录自带 [SKILL.md](./SKILL.md)，可直接作为 Antigravity / Claude Code / Codex Skill 使用。
+
+### 1. 先诊断再处理（只读）
+```bash
+alpha_cleaner.exe --inspect --json path/to/image_or_folder
+```
+返回每个文件的 `needs_clean`、`a0_nonblack_rgb_pixels`（`A==0` 残余 RGB 像素数）、`low_alpha_noise_pixels`、`far_background_specks`（孤立背景散点数）。
+
+### 2. 清理并输出 JSON
+```bash
+# 生成 _clean.png
+alpha_cleaner.exe --json path/to/image.png
+
+# 原地覆盖
+alpha_cleaner.exe --inplace --json path/to/image.png
+
+# 递归处理文件夹到指定输出目录
+alpha_cleaner.exe -r --out-dir ./cleaned --json ./assets
+```
+
+### 常用参数
+- `--inspect`：仅检测诊断，不写文件
+- `--inplace`：直接覆盖原文件
+- `--out-dir <DIR>`：指定输出目录
+- `-r, --recursive`：递归扫描子目录
+- `--threshold <N>`：Alpha 底噪阈值（默认 `3`）
+- `--no-glow-smooth`：关闭微弱半透明光晕（`A < 24`）平滑
+- `--dry-run`：试运行，不实际写文件
+- `--json`：输出机器可解析的 JSON
+
+---
+
+## 从源码运行与打包
+
+```bash
+pip install -r requirements.txt
+python scripts/clean_alpha.py --inspect --json test.png
+
+# 打包单文件 exe
+pip install pyinstaller
+python -m PyInstaller --onefile --console --name alpha_cleaner scripts/clean_alpha.py
+```
