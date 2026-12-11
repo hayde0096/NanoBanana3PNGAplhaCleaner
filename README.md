@@ -8,11 +8,27 @@
 
 ---
 
+## 效果对比（可复现）
+
+![Alpha Cleaner 3x2 Comparison](./docs/comparison.png)
+
+- **上行（带 Alpha 通道）**：三阶段视觉表现几乎一致，体积从 **`5,925 KB`** 降至 **`1,349 KB`（`-77.2%`）**。
+- **下行（剥离 Alpha 通道）**：原图露出整面水泥灰背景；单纯把 `A==0` 归零后，四角、底部与星光周围仍残留 **11,129 个**孤立低 Alpha 噪点；经 Alpha Cleaner 完整处理后背景彻底纯净。
+
+仓库已内置原图 [examples/TestBANANA.png](./examples/TestBANANA.png)，可直接复现以上对比结果：
+```bash
+python scripts/clean_alpha.py --inspect --json examples/TestBANANA.png
+python scripts/clean_alpha.py examples/TestBANANA.png
+```
+
+---
+
 ## 人类用法（开箱即用）
 
-1. 直接把**单张/多张图片**或**整个文件夹**拖到 `alpha_cleaner.exe`（或 `拖入图片或文件夹清理Alpha.bat`）上。
-2. 默认在同目录输出 `原文件名_clean.png`（不覆盖原图），并在窗口显示清理前后体积对比。
-3. 支持格式：`.png` / `.webp` / `.tga`。
+1. 前往 [Releases](https://github.com/hayde0096/NanoBanana3PNGAplhaCleaner/releases) 下载 `alpha_cleaner.exe`（无需安装 Python）。
+2. 直接把**单张/多张图片**或**整个文件夹**拖到 `alpha_cleaner.exe`（或 `拖入图片或文件夹清理Alpha.bat`）上。
+3. 默认在同目录输出 `原文件名_clean.png`（不覆盖原图），并在窗口显示清理前后体积对比。
+4. 支持格式：`.png` / `.webp` / `.tga`。
 
 ---
 
