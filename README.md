@@ -1,21 +1,23 @@
 # Alpha Cleaner
 
-一个同时面向**人类（拖放即用 `.exe`）**与 **AI Agent（`--json` 结构化 CLI + `SKILL.md`）** 的透明图（RGBA）清理工具。
+English | [简体中文](./README.zh-CN.md)
 
-专门解决 AI 生图 / 抠图管线导出透明 PNG 时的两个常见暗坑：
-1. **透明区（`A == 0`）残留完整背景 RGB**：隐藏 Alpha 通道后能看到灰墙/原画背景，导致 PNG 体积虚胖 3~4 倍，且易在游戏引擎双线性采样时产生边缘渗色。
-2. **极低 Alpha 底噪与孤立散点（如 `A = 1~3`）**：肉眼直接预览不易察觉，但在 Photoshop 载入透明选区、叠加图层、拉曲线或引擎 `alpha > 0` 裁剪时会出现满屏散点与光晕颗粒。
+A lightweight RGBA image cleaner designed for both **humans** (drag-and-drop `.exe`) and **AI agents** (structured `--json` CLI + `SKILL.md`).
+
+It fixes two common issues found in AI-generated or matted transparent PNG assets:
+1. **Hidden background RGB in `A == 0` pixels**: Disabling the alpha channel reveals a full textured background (e.g. a gray cement wall), bloating PNG file sizes by 3x–4x and causing color bleeding under bilinear filtering in game engines.
+2. **Low-alpha noise floor & isolated specks (`A = 1..3`)**: Invisible in normal previews, but exposed as scattered dots and grainy halos in Photoshop (when loading transparency selections, stacking layers, or adjusting curves) and in shaders using `alpha > 0` clipping.
 
 ---
 
-## 效果对比（可复现）
+## Visual Comparison (Reproducible)
 
 ![Alpha Cleaner 3x2 Comparison](./docs/comparison.png)
 
-- **上行（带 Alpha 通道）**：三阶段视觉表现几乎一致，体积从 **`5,925 KB`** 降至 **`1,349 KB`（`-77.2%`）**。
-- **下行（剥离 Alpha 通道）**：原图露出整面水泥灰背景；单纯把 `A==0` 归零后，四角、底部与星光周围仍残留 **11,129 个**孤立低 Alpha 噪点；经 Alpha Cleaner 完整处理后背景彻底纯净。
+- **Top row (With Alpha)**: Visually identical across all three stages, while file size drops from **5,925 KB** to **1,349 KB** (**-77.2%**).
+- **Bottom row (Alpha Stripped)**: The original image hides a full cement-gray wall; zeroing `A == 0` alone still leaves **11,129** isolated low-alpha specks around the corners and sparkles; Alpha Cleaner removes both cleanly.
 
-仓库已内置原图 [examples/TestBANANA.png](./examples/TestBANANA.png)，可直接复现以上对比结果：
+The original sample [examples/TestBANANA.png](./examples/TestBANANA.png) is included so you can reproduce these results directly:
 ```bash
 python scripts/clean_alpha.py --inspect --json examples/TestBANANA.png
 python scripts/clean_alpha.py examples/TestBANANA.png
@@ -23,56 +25,61 @@ python scripts/clean_alpha.py examples/TestBANANA.png
 
 ---
 
-## 人类用法（开箱即用）
+## For Humans (Drag & Drop)
 
-1. 前往 [Releases](https://github.com/hayde0096/NanoBanana3PNGAplhaCleaner/releases) 下载 `alpha_cleaner.exe`（无需安装 Python）。
-2. 直接把**单张/多张图片**或**整个文件夹**拖到 `alpha_cleaner.exe`（或 `拖入图片或文件夹清理Alpha.bat`）上。
-3. 默认在同目录输出 `原文件名_clean.png`（不覆盖原图），并在窗口显示清理前后体积对比。
-4. 支持格式：`.png` / `.webp` / `.tga`。
+1. Download `alpha_cleaner.exe` from [Releases](https://github.com/hayde0096/NanoBanana3PNGAplhaCleaner/releases) (no Python installation required).
+2. Drag and drop **one or more images** or **entire folders** directly onto `alpha_cleaner.exe` (or `拖入图片或文件夹清理Alpha.bat`).
+3. Outputs `<filename>_clean.png` in the same folder by default (without overwriting originals) and displays size savings in the console.
+4. Supported formats: `.png`, `.webp`, `.tga`.
 
 ---
 
-## Agent / 命令行用法
+## For AI Agents & CLI
 
-仓库根目录自带 [SKILL.md](./SKILL.md)，可直接作为 Antigravity / Claude Code / Codex Skill 使用。
+This repository includes [SKILL.md](./SKILL.md) and can be used directly as an Antigravity / Claude Code / Codex Skill.
 
-### 1. 先诊断再处理（只读）
+### 1. Inspect before modifying (read-only)
 ```bash
 alpha_cleaner.exe --inspect --json path/to/image_or_folder
 ```
-返回每个文件的 `needs_clean`、`a0_nonblack_rgb_pixels`（`A==0` 残余 RGB 像素数）、`low_alpha_noise_pixels`、`far_background_specks`（孤立背景散点数）。
+Reports `needs_clean`, `a0_nonblack_rgb_pixels`, `low_alpha_noise_pixels`, and `far_background_specks` per file.
 
-### 2. 清理并输出 JSON
+### 2. Clean with JSON output
 ```bash
-# 生成 _clean.png
+# Output <stem>_clean.png next to source
 alpha_cleaner.exe --json path/to/image.png
 
-# 原地覆盖
+# Overwrite in-place
 alpha_cleaner.exe --inplace --json path/to/image.png
 
-# 递归处理文件夹到指定输出目录
+# Recursively process a folder into a target directory
 alpha_cleaner.exe -r --out-dir ./cleaned --json ./assets
 ```
 
-### 常用参数
-- `--inspect`：仅检测诊断，不写文件
-- `--inplace`：直接覆盖原文件
-- `--out-dir <DIR>`：指定输出目录
-- `-r, --recursive`：递归扫描子目录
-- `--threshold <N>`：Alpha 底噪阈值（默认 `3`）
-- `--no-glow-smooth`：关闭微弱半透明光晕（`A < 24`）平滑
-- `--dry-run`：试运行，不实际写文件
-- `--json`：输出机器可解析的 JSON
+### Options
+- `--inspect`: Diagnose only without writing files
+- `--inplace`: Overwrite source files in-place
+- `--out-dir <DIR>`: Write cleaned files to a target directory
+- `-r, --recursive`: Scan subdirectories recursively
+- `--threshold <N>`: Low-alpha noise floor cutoff (default: `3`)
+- `--no-glow-smooth`: Disable gentle smoothing on faint outer glow (`A < 24`)
+- `--dry-run`: Preview targets without writing files
+- `--json`: Output machine-readable JSON
+- `--no-pause`: Do not pause on exit when invoked from Explorer
 
 ---
 
-## 从源码运行与打包
+## Build from Source
 
 ```bash
 pip install -r requirements.txt
-python scripts/clean_alpha.py --inspect --json test.png
+python scripts/clean_alpha.py --inspect --json examples/TestBANANA.png
 
-# 打包单文件 exe
+# Build standalone Windows executable
 pip install pyinstaller
 python -m PyInstaller --onefile --console --name alpha_cleaner scripts/clean_alpha.py
 ```
+
+## License
+
+[MIT](./LICENSE)
