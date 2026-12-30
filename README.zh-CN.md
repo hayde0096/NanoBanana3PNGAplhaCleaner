@@ -58,11 +58,13 @@ alpha_cleaner.exe -r --out-dir ./cleaned --json ./assets
 
 ### 常用参数
 - `--inspect`：仅检测诊断，不写文件
-- `--inplace`：直接覆盖原文件
+- `--inplace`：直接覆盖原文件（自动保持 `.png`、无损精确 `.webp` 或 `.tga` 原格式）
 - `--out-dir <DIR>`：指定输出目录
+- `--keep-format`：非原地输出时保留源格式扩展名（默认输出 `.png`）
 - `-r, --recursive`：递归扫描子目录
 - `--threshold <N>`：Alpha 底噪阈值（默认 `3`）
 - `--no-glow-smooth`：关闭微弱半透明光晕（`A < 24`）平滑
+- `--bleed-px <N>`：在前景外侧 `A == 0` 边缘保留 `N` 像素最近邻前景 RGB 扩色，防止直通 Alpha 双线性采样出现暗黑边（默认 `0`）
 - `--dry-run`：试运行，不实际写文件
 - `--json`：输出机器可解析的 JSON
 - `--no-pause`：在资源管理器启动后不暂停等待按键

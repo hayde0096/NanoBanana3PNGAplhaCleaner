@@ -36,6 +36,8 @@ Returns `needs_clean`, `a0_nonblack_rgb_pixels`, `low_alpha_noise_pixels`, and `
 ### Options
 - `--threshold <N>`: Alpha noise floor cutoff (default: `3`).
 - `--no-glow-smooth`: Disable gentle smoothing on faint outer glow (`A < 24`).
+- `--bleed-px <N>`: Dilate nearest foreground RGB by `N` pixels into adjacent `A == 0` edges to prevent dark fringes under straight-alpha bilinear sampling (default: `0`).
+- `--keep-format`: Preserve original `.webp` / `.tga` format on non-inplace outputs.
 - `--dry-run`: Preview targets without writing files.
 
 ## Human Usage
