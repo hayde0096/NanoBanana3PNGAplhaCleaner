@@ -58,11 +58,13 @@ alpha_cleaner.exe -r --out-dir ./cleaned --json ./assets
 
 ### Options
 - `--inspect`: Diagnose only without writing files
-- `--inplace`: Overwrite source files in-place
+- `--inplace`: Overwrite source files in-place (preserving `.png`, lossless exact `.webp`, or `.tga` format)
 - `--out-dir <DIR>`: Write cleaned files to a target directory
+- `--keep-format`: Preserve original `.webp` / `.tga` extension when writing non-inplace outputs (defaults to `.png`)
 - `-r, --recursive`: Scan subdirectories recursively
 - `--threshold <N>`: Low-alpha noise floor cutoff (default: `3`)
 - `--no-glow-smooth`: Disable gentle smoothing on faint outer glow (`A < 24`)
+- `--bleed-px <N>`: Dilate nearest foreground RGB by `N` pixels into adjacent `A == 0` edges to prevent dark fringes under straight-alpha bilinear texture filtering (default: `0`)
 - `--dry-run`: Preview targets without writing files
 - `--json`: Output machine-readable JSON
 - `--no-pause`: Do not pause on exit when invoked from Explorer

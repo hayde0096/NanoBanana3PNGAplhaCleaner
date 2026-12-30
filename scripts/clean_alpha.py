@@ -7,7 +7,12 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_dilation, gaussian_filter, label
+from scipy.ndimage import (
+    binary_dilation,
+    distance_transform_edt,
+    gaussian_filter,
+    label,
+)
 
 SUPPORTED_EXTS = {".png", ".webp", ".tga"}
 
@@ -26,7 +31,7 @@ def collect_targets(inputs: list[str], recursive: bool) -> list[Path]:
             it = p.rglob("*") if recursive else p.glob("*")
             for child in sorted(it):
                 if child.is_file() and child.suffix.lower() in SUPPORTED_EXTS:
-                    # 跳过已经生成过的 _clean.png，避免重复套娃
+                    # 跳过已经生成过的 _clean 文件，避免重复套娃
                     if child.stem.endswith("_clean"):
                         continue
                     resolved = child.resolve()
@@ -67,9 +72,12 @@ def inspect_rgba(arr: np.ndarray, threshold: int = 3) -> dict[str, Any]:
 
 
 def denoise_alpha_and_zero_rgb(
-    arr: np.ndarray, threshold: int = 3, smooth_glow: bool = True
+    arr: np.ndarray,
+    threshold: int = 3,
+    smooth_glow: bool = True,
+    bleed_px: int = 0,
 ) -> np.ndarray:
-    """清除 Alpha 孤立背景噪点、平滑极低半透明光晕，并将透明区 RGB 清零。"""
+    """清除 Alpha 孤立背景噪点、平滑极低半透明光晕，并将透明区 RGB 清零（可选保留窄边扩色防直通采样黑边）。"""
     work = arr.astype(np.float32)
     rgb = work[..., :3]
     a = work[..., 3]
@@ -108,9 +116,32 @@ def denoise_alpha_and_zero_rgb(
 
     a_u8 = np.clip(np.round(a_final), 0, 255).astype(np.uint8)
     rgb_u8 = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
-    rgb_u8[a_u8 == 0] = 0
+
+    zero_mask = a_u8 == 0
+    if bleed_px > 0 and (~zero_mask).any():
+        donor_mask = a_u8 >= 32 if (a_u8 >= 32).any() else (a_u8 > 0)
+        _, nearest_idx = distance_transform_edt(~donor_mask, return_indices=True)
+        bleed_ring = zero_mask & binary_dilation(a_u8 > 0, iterations=bleed_px)
+        rgb_u8[zero_mask] = 0
+        rgb_u8[bleed_ring] = rgb_u8[
+            nearest_idx[0][bleed_ring], nearest_idx[1][bleed_ring]
+        ]
+    else:
+        rgb_u8[zero_mask] = 0
 
     return np.dstack([rgb_u8, a_u8])
+
+
+def save_rgba_image(arr: np.ndarray, out_path: Path) -> None:
+    """按目标文件扩展名写出匹配的 RGBA 图像格式，防止 --inplace 覆盖非 PNG 文件时错写文件头。"""
+    ext = out_path.suffix.lower()
+    img = Image.fromarray(arr, "RGBA")
+    if ext == ".webp":
+        img.save(out_path, format="WEBP", lossless=True, quality=100, exact=True)
+    elif ext == ".tga":
+        img.save(out_path, format="TGA")
+    else:
+        img.save(out_path, format="PNG", optimize=True)
 
 
 def process_file(
@@ -119,32 +150,32 @@ def process_file(
     inspect_only: bool = False,
     inplace: bool = False,
     out_dir: Path | None = None,
+    keep_format: bool = False,
     dry_run: bool = False,
     threshold: int = 3,
     smooth_glow: bool = True,
+    bleed_px: int = 0,
 ) -> dict[str, Any]:
     if not path.is_file():
         return {"file": str(path), "status": "error", "error": "not_a_file"}
 
     try:
-        img = Image.open(path)
+        with Image.open(path) as src_img:
+            has_alpha = "A" in src_img.getbands() or (
+                src_img.mode == "P" and "transparency" in src_img.info
+            )
+            if not has_alpha:
+                return {
+                    "file": str(path),
+                    "status": "skipped",
+                    "reason": f"no_alpha_channel (mode={src_img.mode})",
+                }
+            arr = np.array(
+                src_img.convert("RGBA") if src_img.mode != "RGBA" else src_img
+            )
     except Exception as exc:
         return {"file": str(path), "status": "error", "error": str(exc)}
 
-    has_alpha = "A" in img.getbands() or (
-        img.mode == "P" and "transparency" in img.info
-    )
-    if not has_alpha:
-        return {
-            "file": str(path),
-            "status": "skipped",
-            "reason": f"no_alpha_channel (mode={img.mode})",
-        }
-
-    if img.mode != "RGBA":
-        img = img.convert("RGBA")
-
-    arr = np.array(img)
     diag = inspect_rgba(arr, threshold=threshold)
     before_size = path.stat().st_size
 
@@ -156,13 +187,16 @@ def process_file(
             **diag,
         }
 
+    src_ext = path.suffix.lower() if path.suffix.lower() in SUPPORTED_EXTS else ".png"
+    out_ext = src_ext if keep_format else ".png"
+
     if inplace:
         out_path = path
     elif out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{path.stem}.png"
+        out_path = out_dir / f"{path.stem}{out_ext}"
     else:
-        out_path = path.with_name(f"{path.stem}_clean.png")
+        out_path = path.with_name(f"{path.stem}_clean{out_ext}")
 
     if dry_run:
         return {
@@ -174,9 +208,12 @@ def process_file(
         }
 
     cleaned = denoise_alpha_and_zero_rgb(
-        arr, threshold=threshold, smooth_glow=smooth_glow
+        arr,
+        threshold=threshold,
+        smooth_glow=smooth_glow,
+        bleed_px=bleed_px,
     )
-    Image.fromarray(cleaned, "RGBA").save(out_path, format="PNG", optimize=True)
+    save_rgba_image(cleaned, out_path)
     after_size = out_path.stat().st_size
     reduction_pct = (
         round((1.0 - after_size / before_size) * 100.0, 2) if before_size > 0 else 0.0
@@ -190,6 +227,7 @@ def process_file(
         "after_bytes": after_size,
         "reduction_pct": reduction_pct,
         "zeroed_alpha_pixels": int((cleaned[..., 3] == 0).sum()),
+        "bleed_px": bleed_px,
         **diag,
     }
 
@@ -200,15 +238,31 @@ def main() -> int:
     )
     parser.add_argument("inputs", nargs="*", help="图像文件或文件夹路径")
     parser.add_argument("--inspect", action="store_true", help="仅检测诊断，不修改或输出图片")
-    parser.add_argument("--inplace", action="store_true", help="直接覆盖原文件")
+    parser.add_argument("--inplace", action="store_true", help="直接覆盖原文件（自动保持原文件格式）")
     parser.add_argument("--out-dir", type=Path, default=None, help="指定输出目录")
+    parser.add_argument(
+        "--keep-format",
+        action="store_true",
+        help="非原地输出时保留源格式扩展名（.png / .webp / .tga），默认统一输出 .png",
+    )
     parser.add_argument("-r", "--recursive", action="store_true", help="递归处理子文件夹")
     parser.add_argument("--dry-run", action="store_true", help="试运行，不实际写入文件")
     parser.add_argument("--threshold", type=int, default=3, help="Alpha 底噪阈值 (默认: 3)")
     parser.add_argument("--no-glow-smooth", action="store_true", help="不对微弱半透明光晕做平滑")
+    parser.add_argument(
+        "--bleed-px",
+        type=int,
+        default=0,
+        help="在前景外侧 A==0 边缘保留 N 像素最近邻前景 RGB，防止直通 Alpha 双线性采样黑边 (默认: 0)",
+    )
     parser.add_argument("--json", action="store_true", help="以 JSON 格式输出结果（方便 Agent 调用）")
     parser.add_argument("--no-pause", action="store_true", help="运行结束后不暂停等待按键")
     args = parser.parse_args()
+
+    if args.threshold < 0:
+        parser.error("--threshold 必须 >= 0")
+    if args.bleed_px < 0:
+        parser.error("--bleed-px 必须 >= 0")
 
     def maybe_pause() -> None:
         if args.json or args.no_pause or not getattr(sys, "frozen", False):
@@ -226,7 +280,7 @@ def main() -> int:
             print(json.dumps({"error": "no_inputs"}, ensure_ascii=False))
         else:
             print("用法: 直接将图片文件或文件夹拖到本程序上，或在命令行传入路径。")
-            print("命令行参数: --inspect | --inplace | --out-dir <目录> | -r | --json")
+            print("命令行参数: --inspect | --inplace | --out-dir <目录> | -r | --bleed-px <N> | --json")
         maybe_pause()
         return 1
 
@@ -244,9 +298,11 @@ def main() -> int:
             inspect_only=args.inspect,
             inplace=args.inplace,
             out_dir=args.out_dir,
+            keep_format=args.keep_format,
             dry_run=args.dry_run,
             threshold=args.threshold,
             smooth_glow=not args.no_glow_smooth,
+            bleed_px=args.bleed_px,
         )
         for p in targets
     ]
